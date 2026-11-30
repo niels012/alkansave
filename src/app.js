@@ -1265,6 +1265,7 @@ function setSheetMode(rec) {
 }
 function openSheet(t) {
   S.editing = t ? t.id : null; S.editingRec = null; S.delArmed = false;
+  hideNoteSugs();
   setSheetMode(false);
   $("#sheetTitle").textContent = t ? "Edit entry" : "New entry";
   $("#f-err").textContent = "";
@@ -1351,6 +1352,7 @@ function closeSheet() {
   const scrim = $("#scrim");
   S.editing = null; S.editingRec = null;
   photoForm.token++; // drops photos still loading or shrinking for this form
+  hideNoteSugs();
   if (sheetLocked) { sheetLocked = false; unlockScroll(); }
   if (scrim.hidden) return;
   const done = () => { if (scrim.classList.contains("closing")) { scrim.classList.remove("closing"); scrim.hidden = true; } };
@@ -1757,6 +1759,68 @@ function askInterest() {
   input.focus(); // still inside the tap, so phones bring up the number keyboard
 }
 // Saves the interest as a new income entry, with the same saving card and green check as the entry form.
+// ---------- Note suggestions ----------
+// Typing a note in a new entry (2+ letters) suggests up to NOTE_SUGS of that person's previous entries of the same type
+// whose note has a word starting with what's typed ("lah" → "Jeep (Lahug to Carbon)"). Repeats are one line (their
+// latest details, and how often used); notes starting with the text come first, then the most used, then the
+// latest. Tapping one fills in its note, category and account (and To, for a transfer), and its amount if none is
+// typed yet. Nothing is saved until Save. Not for edits (it would change an entry's category or account under you),
+// and loans (they name a borrower) aren't suggested.
+const NOTE_SUGS = 4;
+let noteSugList = [];
+function noteSuggestions(q) {
+  q = q.trim().toLowerCase();
+  if (q.length < 2) return [];
+  const type = sheet.dataset.type, who = forWho || meNow();
+  const at = new RegExp(`(^|[^\\p{L}\\p{N}])${q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "u");
+  const groups = new Map();
+  for (const t of txAll()) {
+    if (t.type !== type || t.by !== who || !t.note || t.party) continue;
+    const k = t.note.trim().toLowerCase();
+    if (!at.test(k)) continue;
+    const g = groups.get(k), when = t.updatedAt || t.createdAt || 0;
+    if (!g) groups.set(k, { t, n: 1, when, starts: k.startsWith(q) });
+    else { g.n++; if (when > g.when) { g.t = t; g.when = when; } }
+  }
+  return [...groups.values()].sort((a, b) => (b.starts - a.starts) || (b.n - a.n) || (b.when - a.when)).slice(0, NOTE_SUGS);
+}
+function showNoteSugs() {
+  const box = $("#noteSugs");
+  noteSugList = S.editing || S.editingRec ? [] : noteSuggestions($("#f-note").value);
+  box.hidden = !noteSugList.length;
+  box.innerHTML = noteSugList.map(({ t, n }, i) => {
+    const c = catOf(t.type, t.cat);
+    return `<button type="button" class="note-sug" role="option" data-i="${i}"><span class="e" aria-hidden="true">${c.e}</span>
+      <span class="ns-m"><span class="ns-t">${esc(t.note)}</span><span class="ns-s">${esc(t.type === "transfer" ? acctLabel(t) : `${c.n} · ${acctOf(t.acct).n}`)}</span></span>
+      <span class="ns-v"><b class="num">${esc(amountOf(t))}</b>${n > 1 ? `<span>×${n}</span>` : ""}</span></button>`;
+  }).join("");
+}
+function hideNoteSugs() { noteSugList = []; $("#noteSugs").hidden = true; }
+function useNoteSug(i) {
+  const s = noteSugList[i];
+  if (!s) return;
+  const t = s.t;
+  $("#f-note").value = t.note;
+  const cat = sheet.querySelector(`input[name="cat"][value="${CSS.escape(t.cat)}"]`);
+  if (cat) { cat.checked = true; updateCatToggle(); showCats(false); }
+  const has = (sel, k) => [...sel.options].some(o => o.value === k);
+  if (has($("#f-acct"), t.acct)) $("#f-acct").value = t.acct;
+  if (t.type === "transfer") {
+    if (t.toWho && t.toWho !== toWho && accountOwners().includes(t.toWho)) { toWho = t.toWho; renderToWho(); }
+    if (has($("#f-to"), t.to)) $("#f-to").value = t.to;
+  }
+  syncCurrency();
+  if (!$("#f-amount").value.trim()) $("#f-amount").value = grouped(t.amount);
+  $("#f-err").textContent = "";
+  hideNoteSugs();
+}
+$("#f-note").addEventListener("input", showNoteSugs);
+$("#f-note").addEventListener("focus", showNoteSugs);
+// Pressing a suggestion fills it in before the note box loses focus (which hides the list).
+$("#noteSugs").addEventListener("pointerdown", e => { const b = e.target.closest(".note-sug"); if (b) { e.preventDefault(); useNoteSug(Number(b.dataset.i)); } });
+$("#noteSugs").addEventListener("click", e => { const b = e.target.closest(".note-sug"); if (b) useNoteSug(Number(b.dataset.i)); });
+$("#f-note").addEventListener("blur", () => setTimeout(hideNoteSugs, 150));
+
 // ---------- Lent money ----------
 // Lending is a transfer into your "Lent money" account with the borrower's name ("party"); being paid back is a
 // transfer out of it back into one of your accounts, for that borrower. Neither is income or spending. If a loan
