@@ -728,14 +728,19 @@ function totalsAt(cut) {
   const assets = vals.filter(b => b > 0).reduce((s, b) => s + b, 0), owed = -vals.filter(b => b < 0).reduce((s, b) => s + b, 0);
   return { assets, owed, net: assets - owed };
 }
+// Points: the start of each month (before any of that month's entries, so the first one is where the family
+// started), then today. Each step between two points is what that month added or took away.
 function netWorthChart() {
   const today = todayISO(), months = chartMonths(today.slice(0, 7));
-  const at = months.map(m => totalsAt(m === today.slice(0, 7) ? today : `${m}-${pad(daysIn(m))}`));
-  return lineChart("Assets, owed and net", months.map(monthPoint), [
+  const cuts = [...months.map(m => dayBefore(`${m}-01`)), today];
+  const at = cuts.map(totalsAt);
+  const points = [...months.map(m => ({ x: `${monthShort(m)} 1`, tip: `Start of ${monthLabel(m)}` })),
+    { x: "Today", tip: `Today, ${new Date(today + "T00:00:00").toLocaleDateString("en-PH", { month: "short", day: "numeric" })}` }];
+  return lineChart("Assets, owed and net", points, [
     { name: "Assets", key: "inc", values: at.map(t => t.assets) },
     { name: "Owed", key: "exp", dash: true, values: at.map(t => t.owed) },
     { name: "Net", key: "net", values: at.map(t => t.net) }
-  ], { note: months.length < 2 ? "Earlier months show here as your family keeps logging." : "End of each month; this month is today." });
+  ], { note: "Start of each month, and today." });
 }
 
 function viewStats() {
