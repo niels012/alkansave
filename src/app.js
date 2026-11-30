@@ -1760,10 +1760,11 @@ function askInterest() {
 }
 // Saves the interest as a new income entry, with the same saving card and green check as the entry form.
 // ---------- Note suggestions ----------
-// Typing a note in a new entry (2+ letters) suggests up to NOTE_SUGS of that person's previous entries of the same type
-// whose note has a word starting with what's typed ("lah" → "Jeep (Lahug to Carbon)"). Repeats are one line (their
-// latest details, and how often used); notes starting with the text come first, then the most used, then the
-// latest. Tapping one fills in its note, category and account (and To, for a transfer), and its amount if none is
+// Typing a note in a new entry (2+ letters) suggests up to NOTE_SUGS of the family's previous entries of the same
+// type whose note has a word starting with what's typed ("lah" → "Jeep (Lahug to Carbon)"): anyone's, since a shop
+// one of you logged is just as likely for the other. Repeats are one line (their latest details, and how often
+// used); notes starting with the text come first, then ones the person logged themselves, then the most used,
+// then the latest. Tapping one fills in its note, category and account (and To, for a transfer), and its amount if none is
 // typed yet. Nothing is saved until Save. Not for edits (it would change an entry's category or account under you),
 // and loans (they name a borrower) aren't suggested.
 const NOTE_SUGS = 4;
@@ -1775,14 +1776,18 @@ function noteSuggestions(q) {
   const at = new RegExp(`(^|[^\\p{L}\\p{N}])${q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "u");
   const groups = new Map();
   for (const t of txAll()) {
-    if (t.type !== type || t.by !== who || !t.note || t.party) continue;
+    if (t.type !== type || !t.note || t.party) continue;
     const k = t.note.trim().toLowerCase();
     if (!at.test(k)) continue;
-    const g = groups.get(k), when = t.updatedAt || t.createdAt || 0;
-    if (!g) groups.set(k, { t, n: 1, when, starts: k.startsWith(q) });
-    else { g.n++; if (when > g.when) { g.t = t; g.when = when; } }
+    const g = groups.get(k), when = t.updatedAt || t.createdAt || 0, mine = t.by === who;
+    if (!g) groups.set(k, { t, n: 1, when, mine, starts: k.startsWith(q) });
+    else {
+      g.n++; g.mine = g.mine || mine;
+      // Show the latest of the person's own, if they have one; otherwise the latest of anyone's.
+      if ((mine && !(g.t.by === who)) || (mine === (g.t.by === who) && when > g.when)) { g.t = t; g.when = when; }
+    }
   }
-  return [...groups.values()].sort((a, b) => (b.starts - a.starts) || (b.n - a.n) || (b.when - a.when)).slice(0, NOTE_SUGS);
+  return [...groups.values()].sort((a, b) => (b.starts - a.starts) || (b.mine - a.mine) || (b.n - a.n) || (b.when - a.when)).slice(0, NOTE_SUGS);
 }
 function showNoteSugs() {
   const box = $("#noteSugs");
