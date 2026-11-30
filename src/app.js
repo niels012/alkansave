@@ -1908,7 +1908,9 @@ function suggestSection() {
 }
 function maybeSuggestTithe(income) {
   if (!titheOn() || income.type !== "income" || !TITHE_CATS.includes(income.cat) || isUsd(income)) return;
-  const amount = round2(income.amount * TITHE_RATE);
+  // 10%, rounded up to a whole peso so it's never under 10% (₱10.20 → ₱11). round2 first, so a 10% that's
+  // already whole but stored a hair over (3200.0000000004) stays ₱3,200.
+  const exact = round2(income.amount * TITHE_RATE), amount = Math.ceil(exact - 1e-9);
   if (!(amount > 0)) return;
   const tithe = {
     type: "expense", amount, date: income.date, cat: "tithing", acct: income.acct, to: null, note: "Tithing",
@@ -1920,7 +1922,7 @@ function maybeSuggestTithe(income) {
   el.innerHTML = `<div class="ask-card" role="dialog" aria-modal="true" aria-labelledby="titheTitle">
       <h2 id="titheTitle"><span class="ico" style="--c:${c.c}" aria-hidden="true">${c.e}</span>Set aside 10% for tithing?</h2>
       <p><b class="num">${peso(amount)}</b> · ${esc(c.n)} · ${esc(a.n)}${income.by !== meNow() ? ` · for ${esc(firstName(income.by))}` : ""}</p>
-      <p>10% of the ${peso(income.amount)} from ${esc(catOf("income", income.cat).n)}, noted “Tithing”.</p>
+      <p>10% of the ${peso(income.amount)} from ${esc(catOf("income", income.cat).n)}${amount !== exact ? ` (${peso(exact)}, rounded up)` : ""}, noted “Tithing”.</p>
       <div class="actions"><button type="button" class="btn" data-tithe="skip">Not now</button><button type="button" class="btn" data-tithe="edit">Edit</button><button type="button" class="btn primary" data-tithe="add">Add</button></div>
     </div>`;
   const close = () => { if (!el.isConnected) return; el.remove(); unlockScroll(); document.removeEventListener("keydown", onKey, true); };
